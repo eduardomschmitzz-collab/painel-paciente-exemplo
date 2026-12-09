@@ -61,7 +61,10 @@
   #t-compras .card{border-radius:26px;padding:16px 20px}
   .buy{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--line);cursor:pointer}
   .buy:last-child{border-bottom:0}
-  .buy input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--ac);flex:none}
+  .buy input{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:2px 0 0;flex:none;
+    border:1.5px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer;display:grid;place-content:center}
+  .buy input:checked{background:var(--ac);border-color:var(--ac)}
+  .buy input:checked::after{content:"";width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
   .buy.ok span{text-decoration:line-through;color:var(--muted)}
   .buy small{display:block;color:var(--muted);font-size:13px}
   .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
