@@ -81,6 +81,7 @@
   nav button i{font-style:normal;font-size:20px}
   nav button.on{color:var(--ac)}
   section{display:none} section.on{display:block}
+  [hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -91,6 +92,7 @@
 </div></header>
 
 <main>
+  <div class="days" id="pessoas" hidden></div>
   <section id="t-escolher" class="on">
     <div class="card alert">🔒 Este painel fica num <b>link aberto</b>. Ele não tem seu nome nem dados pessoais.
       Suas escolhas ficam salvas <b>só neste celular</b>.</div>
@@ -167,29 +169,40 @@ const CATS = ["Frutas, verduras e legumes","Carnes, ovos e peixes","Leite e deri
 const DIAS = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const LOTES = [{nome:"Domingo",dias:[0,1,2],txt:"para segunda a quarta"},{nome:"Quarta à noite",dias:[3,4,5,6],txt:"para quinta a domingo"}];
 
-const PLANO = JSON.parse(document.getElementById("plano").textContent);
-const KEY = "painel-paciente:" + (PLANO.id || "plano");
+/* O JSON pode ter um plano só, ou "pessoas": [plano1, plano2] para um casal.
+   Cada pessoa escolhe as próprias opções; compras e preparo saem somados. */
+const DADOS = JSON.parse(document.getElementById("plano").textContent);
+const PLANOS = DADOS.pessoas || [DADOS];
+const CASAL = PLANOS.length > 1;
+const rotulo = p => PLANOS[p].rotulo || `Pessoa ${p + 1}`;
+const KEY = "painel-paciente:" + (DADOS.id || "plano");
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR");
+/* preparo em múltiplos de 50 g (cru arredondado para cima, mínimo 50 g) */
+const de50 = (g, cima) => Math.max(50, (cima ? Math.ceil : Math.round)(g / 50) * 50);
 
 let st; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { st = {}; }
-st.opt ||= {}; st.likes ||= {}; st.ok ||= {}; st.dia ??= 0;
-st.periodo ??= PLANO.compras === "quinzenal" ? 14 : 7;
+st.p = PLANOS.map((_, i) => (st.p && st.p[i]) || (i === 0 && st.opt ? {opt: st.opt, likes: st.likes} : {}));
+st.p.forEach(x => { x.opt ||= {}; x.likes ||= {}; });
+delete st.opt; delete st.likes;
+st.ok ||= {}; st.dia ??= 0; st.pessoa = Math.min(st.pessoa ?? 0, PLANOS.length - 1);
+st.periodo ??= DADOS.compras === "quinzenal" ? 14 : 7;
 const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 const info = a => TABELA[a] || {cat: HORTI.test(a) ? CATS[0] : "Outros"};
+const P = () => PLANOS[st.pessoa], S = () => st.p[st.pessoa];
 
 /* opções marcadas de uma refeição (padrão: todas) */
-const escolhidas = r => { const s = st.opt[r]; const n = PLANO.refeicoes[r].opcoes.length;
+const escolhidas = (r, p = st.pessoa) => { const s = st.p[p].opt[r]; const n = PLANOS[p].refeicoes[r].opcoes.length;
   return (s && s.length) ? s.filter(i => i < n) : [...Array(n).keys()]; };
 
-/* ---------- monta a semana ---------- */
-function semana(n = 7) {
+/* ---------- monta a semana de uma pessoa ---------- */
+function semana(n = 7, p = st.pessoa) {
   const cont = {};
-  return [...Array(n).keys()].map(d => PLANO.refeicoes.map((ref, r) => {
-    const ch = escolhidas(r), o = ref.opcoes[ch[d % ch.length]];
+  return [...Array(n).keys()].map(d => PLANOS[p].refeicoes.map((ref, r) => {
+    const ch = escolhidas(r, p), o = ref.opcoes[ch[d % ch.length]];
     const itens = o.itens.map(it => {
-      const gosta = st.likes[it.a] || [];
+      const gosta = st.p[p].likes[it.a] || [];
       const vars = [it, ...it.subs.filter(s => gosta.includes(s.a))];
       const k = cont[it.a] = (cont[it.a] ?? -1) + 1;
       return vars[k % vars.length];
@@ -198,9 +211,17 @@ function semana(n = 7) {
   }));
 }
 
+/* ---------- troca de pessoa (só no plano de casal) ---------- */
+function telaPessoas() {
+  $("#pessoas").innerHTML = PLANOS.map((_, p) => `<button class="${p === st.pessoa ? "on" : ""}" data-p="${p}">${esc(rotulo(p))}</button>`).join("");
+}
+$("#pessoas").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  st.pessoa = +b.dataset.p; salvar(); telaPessoas(); telas[$("nav button.on").dataset.t](); });
+if (CASAL) $("#sub").textContent = "Plano do casal: cada um escolhe o seu; compras e preparo saem juntos.";
+
 /* ---------- aba Escolher ---------- */
 function telaEscolher() {
-  $("#escolherOpcoes").innerHTML = PLANO.refeicoes.map((ref, r) => {
+  $("#escolherOpcoes").innerHTML = P().refeicoes.map((ref, r) => {
     const ch = escolhidas(r);
     return `<div class="card"><div class="when">${esc(ref.hora)}</div><h3>${esc(ref.nome)}</h3>` +
       (ref.opcoes.length < 2 ? `<p class="note">Refeição com uma opção só.</p>` : "") +
@@ -208,10 +229,10 @@ function telaEscolher() {
         <b>${esc(o.titulo)}</b><ul>${o.itens.map(it => `<li>${esc(it.a)}</li>`).join("")}</ul></label>`).join("") + `</div>`;
   }).join("");
   const trocas = {};
-  PLANO.refeicoes.forEach(ref => ref.opcoes.forEach(o => o.itens.forEach(it => {
+  P().refeicoes.forEach(ref => ref.opcoes.forEach(o => o.itens.forEach(it => {
     if (it.subs.length) { trocas[it.a] ||= new Set(); it.subs.forEach(s => trocas[it.a].add(s.a)); } })));
   $("#escolherTrocas").innerHTML = Object.entries(trocas).map(([a, set]) => {
-    const gosta = st.likes[a] || [];
+    const gosta = S().likes[a] || [];
     return `<div class="card"><h3>${esc(a)}</h3><div class="chips"><span class="chip on fixo">${esc(a)}</span>` +
       [...set].map(s => `<button class="chip ${gosta.includes(s) ? "on" : ""}" data-a="${esc(a)}" data-s="${esc(s)}">${esc(s)}</button>`).join("") +
       `</div></div>`;
@@ -219,17 +240,17 @@ function telaEscolher() {
 }
 $("#escolherOpcoes").addEventListener("click", e => {
   const l = e.target.closest(".opt"); if (!l) return; e.preventDefault();
-  const r = +l.dataset.r, i = +l.dataset.i, n = PLANO.refeicoes[r].opcoes.length;
+  const r = +l.dataset.r, i = +l.dataset.i, n = P().refeicoes[r].opcoes.length;
   if (n < 2) return;
   let ch = escolhidas(r);
   ch = ch.includes(i) ? ch.filter(x => x !== i) : [...ch, i].sort((a, b) => a - b);
   if (!ch.length) return alert("Deixe pelo menos uma opção marcada nesta refeição.");
-  st.opt[r] = ch; salvar(); telaEscolher();
+  S().opt[r] = ch; salvar(); telaEscolher();
 });
 $("#escolherTrocas").addEventListener("click", e => {
   const b = e.target.closest("button.chip"); if (!b) return;
-  const a = b.dataset.a, s = b.dataset.s, g = st.likes[a] ||= [];
-  st.likes[a] = g.includes(s) ? g.filter(x => x !== s) : [...g, s];
+  const a = b.dataset.a, s = b.dataset.s, g = S().likes[a] ||= [];
+  S().likes[a] = g.includes(s) ? g.filter(x => x !== s) : [...g, s];
   salvar(); b.classList.toggle("on");
 });
 
@@ -247,15 +268,19 @@ function telaSemana() {
 $("#days").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   st.dia = +b.dataset.d; salvar(); telaSemana(); });
 
-/* ---------- aba Compras ---------- */
+/* ---------- aba Compras (soma todas as pessoas) ---------- */
 function somar(dias) {
-  const sem = semana(Math.max(...dias) + 1), tot = {};
-  dias.forEach(d => sem[d].forEach(({itens}) => itens.forEach(it => {
-    const t = info(it.a), nome = t.cru || it.a, x = tot[nome] ||= {nome, cat: t.cat, g: 0, ml: 0, un: {}, livre: false, pronto: 0, prep: t.prep, de: it.a};
-    if (it.g == null) { x.livre = true; return; }
-    if (/ml\)/.test(it.q)) x.ml += it.g; else { x.g += it.g / (t.fator || 1); x.pronto += it.g; }
-    if (it.u && !t.cru) x.un[it.u[1]] = (x.un[it.u[1]] || 0) + it.u[0];
-  })));
+  const tot = {};
+  PLANOS.forEach((_, p) => { const sem = semana(Math.max(...dias) + 1, p);
+    dias.forEach(d => sem[d].forEach(({itens}) => itens.forEach(it => {
+      const t = info(it.a), nome = t.cru || it.a,
+        x = tot[nome] ||= {nome, cat: t.cat, g: 0, ml: 0, un: {}, livre: false, pronto: 0, prontoP: {}, prep: t.prep, de: it.a};
+      if (it.g == null) { x.livre = true; return; }
+      if (/ml\)/.test(it.q)) x.ml += it.g;
+      else { x.g += it.g / (t.fator || 1); x.pronto += it.g; x.prontoP[p] = (x.prontoP[p] || 0) + it.g; }
+      if (it.u && !t.cru) x.un[it.u[1]] = (x.un[it.u[1]] || 0) + it.u[0];
+    })));
+  });
   return Object.values(tot);
 }
 function textoQtd(x) {
@@ -271,7 +296,7 @@ function telaCompras() {
   const q = st.periodo === 14;
   document.querySelectorAll("#periodo button").forEach(b => b.classList.toggle("on", +b.dataset.p === st.periodo));
   $("#comprasTit").textContent = q ? "Lista de compras da quinzena" : "Lista de compras da semana";
-  $("#comprasNota").textContent = `Quantidades somadas dos ${st.periodo} dias, já em peso de compra (cru). Marque o que já pegou.` +
+  $("#comprasNota").textContent = `Quantidades somadas dos ${st.periodo} dias${CASAL ? ", para as duas pessoas" : ""}, já em peso de compra (cru). Marque o que já pegou.` +
     (q ? " Frutas, verduras e carnes frescas estragam antes: compre metade agora e metade na segunda semana, ou congele." : "");
   const lista = somar(diasCompra());
   $("#compras").innerHTML = CATS.map(c => {
@@ -294,28 +319,30 @@ $("#compartilhar").onclick = async () => {
   try { if (navigator.share) await navigator.share({text: txt}); else { await navigator.clipboard.writeText(txt); alert("Lista copiada."); } } catch {}
 };
 
-/* ---------- aba Preparo ---------- */
+/* ---------- aba Preparo (soma todas as pessoas, em múltiplos de 50 g) ---------- */
 function telaPreparo() {
-  const sem = semana();
   const lotes = LOTES.map(l => {
     const xs = somar(l.dias).filter(x => x.prep).sort((a, b) => a.cat.localeCompare(b.cat));
     return `<div class="card"><div class="when">${l.nome}</div><h3>Preparo ${l.txt}</h3>` +
-      (xs.length ? `<ol class="steps">${xs.map(x => `<li><b>${esc(x.prep)}</b>: ${Math.round(x.g)} g de ${esc(x.nome.toLowerCase())}
-        <span class="note">(rende cerca de ${Math.round(x.pronto)} g pronto)</span></li>`).join("")}</ol>
-        <p class="note">Divida em potes por refeição, feche bem e guarde na geladeira.</p>` : `<p class="note">Nada para preparar antes.</p>`) + `</div>`;
+      (xs.length ? `<ol class="steps">${xs.map(x => { const cru = de50(x.g, true);
+        const div = CASAL ? " · " + PLANOS.map((_, p) => `${esc(rotulo(p))}: ${x.prontoP[p] ? de50(x.prontoP[p]) + " g" : "nada"}`).join(" · ") : "";
+        return `<li><b>${esc(x.prep)}</b>: ${cru} g de ${esc(x.nome.toLowerCase())}
+        <span class="note">(rende cerca de ${de50(cru * x.pronto / x.g)} g pronto${div})</span></li>`; }).join("")}</ol>
+        <p class="note">Divida em potes por refeição${CASAL ? " e por pessoa" : ""}, feche bem e guarde na geladeira.</p>` : `<p class="note">Nada para preparar antes.</p>`) + `</div>`;
   });
   const receitas = new Map();
-  sem.forEach(dia => dia.forEach(({o}) => { if (o.obs.some(x => /receita/i.test(x))) receitas.set(o.titulo, o.obs); }));
+  PLANOS.forEach((_, p) => semana(7, p).forEach(dia => dia.forEach(({o}) => { if (o.obs.some(x => /receita/i.test(x))) receitas.set(o.titulo, o.obs); })));
   $("#preparo").innerHTML = lotes.join("") + (receitas.size ? `<h2>Receitas da semana</h2>` +
     [...receitas].map(([t, obs]) => `<div class="card"><h3>${esc(t)}</h3>${obs.map(x => `<div>${esc(x)}</div>`).join("")}</div>`).join("") : "");
 }
 
 /* ---------- abas ---------- */
 const telas = {escolher: telaEscolher, semana: telaSemana, compras: telaCompras, preparo: telaPreparo};
+const mostrarPessoas = t => { $("#pessoas").hidden = !CASAL || !["escolher", "semana"].includes(t); };
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); $("#t-" + b.dataset.t).classList.add("on"); telas[b.dataset.t](); scrollTo(0, 0); });
-telaEscolher();
+  b.classList.add("on"); $("#t-" + b.dataset.t).classList.add("on"); mostrarPessoas(b.dataset.t); telas[b.dataset.t](); scrollTo(0, 0); });
+telaPessoas(); mostrarPessoas("escolher"); telaEscolher();
 </script>
 </body>
 </html>
