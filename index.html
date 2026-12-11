@@ -78,6 +78,8 @@
   .btn.pri{background:var(--ac);border-color:var(--ac);color:#fff}
   /* preparo */
   ol.steps{margin:0;padding-left:20px} ol.steps li{margin:6px 0}
+  textarea{width:100%;margin-top:6px;border:1.5px solid var(--line);border-radius:10px;padding:10px;
+    background:var(--bg);color:var(--ink);font:16px/1.4 inherit}
   /* abas */
   nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:var(--card);
     border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--safe-b))}
@@ -100,7 +102,7 @@
 <main>
   <div class="days" id="pessoas" hidden></div>
   <section id="t-escolher" class="on">
-    <div class="card alert">🔒 Este painel fica num <b>link aberto</b>. Ele não tem seu nome nem dados pessoais.
+    <div class="card alert" id="aviso">🔒 Este painel fica num <b>link aberto</b>. Ele não tem seu nome nem dados pessoais.
       Suas escolhas ficam salvas <b>só neste celular</b>.</div>
     <h2>1. Opções de cada refeição</h2>
     <p class="note">Toque para marcar as opções que você quer comer. Elas vão se revezar ao longo da semana.</p>
@@ -108,6 +110,20 @@
     <h2>2. Trocas que você gosta</h2>
     <p class="note">O alimento original já está incluído. Marque as substituições que você também quer usar.</p>
     <div id="escolherTrocas"></div>
+    <div id="doisCelulares" hidden>
+      <h2>3. Usam dois celulares?</h2>
+      <div class="card">
+        <p class="note" style="margin-top:0">Os celulares não se conversam sozinhos. Quem terminou de escolher envia; quem cuida das compras recebe.</p>
+        <div class="row"><button class="btn pri" id="enviarEscolhas"></button>
+          <button class="btn" id="abrirReceber">Receber escolhas</button></div>
+        <div id="receber" hidden>
+          <p class="note">Copie a mensagem inteira que chegou e cole aqui:</p>
+          <textarea id="codigo" rows="4" aria-label="Mensagem com as escolhas"></textarea>
+          <div class="row"><button class="btn pri" id="aplicarCodigo">Colocar no painel</button></div>
+        </div>
+        <p class="note" id="recado" role="status"></p>
+      </div>
+    </div>
   </section>
 
   <section id="t-semana">
@@ -129,6 +145,10 @@
     <p class="note">Comida pronta dura de 3 a 4 dias na geladeira. Por isso o preparo é feito em duas vezes.</p>
     <div id="preparo"></div>
   </section>
+  <div class="card" id="copiar" hidden>
+    <p class="note" style="margin-top:0">Não deu para enviar direto. Copie o texto abaixo e cole na conversa:</p>
+    <textarea id="copiarTexto" rows="6" readonly aria-label="Texto para copiar"></textarea>
+  </div>
 </main>
 
 <nav id="nav">
@@ -170,6 +190,47 @@ const TABELA = {
   "Pão de forma integral":{cat:"Grãos, massas e pães"},"Pão francês":{cat:"Grãos, massas e pães"},
   "Tapioca":{cat:"Grãos, massas e pães"},"Aveia em flocos":{cat:"Grãos, massas e pães"},"Granola sem açúcar":{cat:"Grãos, massas e pães"},
 };
+/* Nomes que variam de um plano para outro: vale a primeira regra que combinar. Também provisório. */
+const G = "Grãos, massas e pães", C = "Carnes, ovos e peixes", L = "Leite e derivados", F = "Frutas, verduras e legumes", O = "Outros";
+const REGRAS = [
+  [/^arroz branco/i,{cat:G,cru:"Arroz branco",fator:2.5,prep:"Cozinhar"}],
+  [/^arroz integral/i,{cat:G,cru:"Arroz integral",fator:2.5,prep:"Cozinhar"}],
+  [/^macarrão/i,{cat:G,cru:"Macarrão",fator:2.3,prep:"Cozinhar na hora"}],
+  [/^feijão preto/i,{cat:G,cru:"Feijão preto",fator:2.5,prep:"Deixar de molho e cozinhar"}],
+  [/^feijão/i,{cat:G,cru:"Feijão",fator:2.5,prep:"Deixar de molho e cozinhar"}],
+  [/^lentilha/i,{cat:G,cru:"Lentilha",fator:2.5,prep:"Cozinhar"}],
+  [/^grão.de.bico/i,{cat:G,cru:"Grão de bico",fator:2.2,prep:"Deixar de molho e cozinhar"}],
+  [/^ervilha/i,{cat:F,cru:"Ervilha",fator:1,prep:"Cozinhar"}],
+  [/^peito de frango.*grelhado/i,{cat:C,cru:"Peito de frango",fator:0.7,prep:"Temperar e grelhar"}],
+  [/^peito de frango/i,{cat:C,cru:"Peito de frango",fator:0.7,prep:"Cozinhar e desfiar"}],
+  [/^sobrecoxa/i,{cat:C,cru:"Sobrecoxa de frango sem pele",fator:0.7,prep:"Temperar e assar"}],
+  [/^carne (magra )?moída/i,{cat:C,cru:"Carne moída magra",fator:0.75,prep:"Refogar"}],
+  [/^carne/i,{cat:C,cru:"Carne magra (patinho, alcatra)",fator:0.7,prep:"Temperar e grelhar"}],
+  [/^filé mignon suíno/i,{cat:C,cru:"Filé mignon suíno",fator:0.7,prep:"Temperar e grelhar"}],
+  [/^(tilápia|pescada)/i,{cat:C,cru:"Filé de tilápia ou pescada",fator:0.8,prep:"Preparar no dia (peixe)"}],
+  [/^camarão/i,{cat:C,nome:"Camarão sem casca (peso já cozido)"}],[/^ostra/i,{cat:C,nome:"Ostra ou marisco (peso já cozido)"}],
+  [/^ovo/i,{cat:C,nome:"Ovo de galinha"}],[/^atum/i,{cat:C,nome:"Atum sólido ao natural"}],
+  [/^batata inglesa.*assada/i,{cat:F,cru:"Batata inglesa",fator:1,prep:"Assar"}],
+  [/^batata inglesa/i,{cat:F,cru:"Batata inglesa",fator:1,prep:"Cozinhar"}],
+  [/^batata doce/i,{cat:F,cru:"Batata doce",fator:1,prep:"Cozinhar"}],
+  [/^mandioca/i,{cat:F,cru:"Mandioca",fator:1,prep:"Cozinhar"}],
+  [/^abóbora/i,{cat:F,cru:"Abóbora cabotian",fator:1,prep:"Cozinhar"}],
+  [/^(salada de )?legumes/i,{cat:F,cru:"Legumes variados",fator:1,prep:"Cozinhar ou assar"}],
+  [/^salada (crua|de folhas)/i,{cat:F,nome:"Salada crua (folhas e vegetais)"}],
+  [/^leite.*em pó/i,{cat:L,nome:"Leite desnatado em pó"}],[/^leite.*semidesnatado/i,{cat:L,nome:"Leite semidesnatado"}],
+  [/^requeijão.*light/i,{cat:L,nome:"Requeijão light"}],[/^queijo muçarela/i,{cat:L,nome:"Queijo muçarela"}],
+  [/^queijo (tipo )?cottage/i,{cat:L,nome:"Queijo tipo cottage"}],
+  [/^(leite|iogurte|queijo|requeijão|creme de ricota|yopro)/i,{cat:L}],
+  [/^pão francês/i,{cat:G,nome:"Pão francês"}],[/^pão de hambúrguer/i,{cat:G,nome:"Pão de hambúrguer"}],[/^pão de forma integra/i,{cat:G,nome:"Pão de forma integral"}],
+  [/^(pão|wrap|goma de tapioca|farelo de aveia)/i,{cat:G}],
+  [/whey protein concentrado/i,{cat:O,nome:"Whey protein concentrado"}],
+  [/^castanha do brasil/i,{cat:O,nome:"Castanha do Brasil (castanha do Pará)"}],[/^castanha de caju/i,{cat:O,nome:"Castanha de caju"}],[/^amêndoa/i,{cat:O,nome:"Amêndoa"}],
+  [/^(suco|doce|chocolate|semente|fruta ou)/i,{cat:O}],
+  [/^banana/i,{cat:F,nome:"Banana"}],[/^p[eê]ra/i,{cat:F,nome:"Pera"}],[/^mamão/i,{cat:F,nome:"Mamão"}],[/^manga/i,{cat:F,nome:"Manga"}],
+  [/^uva/i,{cat:F,nome:"Uva"}],[/^goiaba/i,{cat:F,nome:"Goiaba"}],[/^laranja/i,{cat:F,nome:"Laranja"}],[/^(tangerina|mexerica)/i,{cat:F,nome:"Tangerina (mexerica)"}],
+  [/^cenoura crua/i,{cat:F,nome:"Cenoura"}],[/^frutas$/i,{cat:F,nome:"Frutas à sua escolha"}],
+  [/^(pêssego|ameixa|abacate|morango|melancia)/i,{cat:F}],
+];
 const HORTI = /banana|maçã|melão|pera|mamão|uva|manga|laranja|tangerina|kiwi|abacaxi|tomate|alface|cenoura|espinafre|salada|cebola/i;
 const CATS = ["Frutas, verduras e legumes","Carnes, ovos e peixes","Leite e derivados","Grãos, massas e pães","Outros"];
 const DIAS = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
@@ -195,7 +256,7 @@ delete st.opt; delete st.likes;
 st.ok ||= {}; st.dia ??= 0; st.pessoa = Math.min(st.pessoa ?? 0, PLANOS.length - 1);
 st.periodo ??= DADOS.compras === "quinzenal" ? 14 : 7;
 const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
-const info = a => TABELA[a] || {cat: HORTI.test(a) ? CATS[0] : "Outros"};
+const info = a => TABELA[a] || (REGRAS.find(([re]) => re.test(a)) || [])[1] || {cat: HORTI.test(a) ? CATS[0] : "Outros"};
 const P = () => PLANOS[st.pessoa], S = () => st.p[st.pessoa];
 
 /* opções marcadas de uma refeição (padrão: todas) */
@@ -209,7 +270,9 @@ function semana(n = 7, p = st.pessoa) {
     const ch = escolhidas(r, p), o = ref.opcoes[ch[d % ch.length]];
     const itens = o.itens.map(it => {
       const gosta = st.p[p].likes[it.a] || [];
-      const vars = [it, ...it.subs.filter(s => gosta.includes(s.a))];
+      const marcadas = it.subs.filter(s => gosta.includes(s.a));
+      /* grupo (ex.: "Frutas"): marcou alguma, usa só as marcadas */
+      const vars = it.grupo && marcadas.length ? marcadas : [it, ...marcadas];
       const k = cont[it.a] = (cont[it.a] ?? -1) + 1;
       return vars[k % vars.length];
     });
@@ -223,14 +286,58 @@ function telaPessoas() {
 }
 $("#pessoas").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   st.pessoa = +b.dataset.p; salvar(); telaPessoas(); telas[$("nav button.on").dataset.t](); });
+/* painel com nome: vai direto para o paciente, nunca para link aberto */
+if (DADOS.particular) $("#aviso").innerHTML = `🔒 Este painel é <b>só de vocês</b>. Não publique nem encaminhe o arquivo. As escolhas ficam salvas <b>só neste aparelho</b>.`;
 if (CASAL) $("#sub").textContent = "Plano do casal: cada um escolhe o seu; compras e preparo saem juntos.";
+
+/* ---------- enviar texto: compartilhar, copiar ou, se nada funcionar, mostrar para copiar à mão ---------- */
+async function enviarTexto(txt, msg) {
+  $("#copiar").hidden = true;
+  if (navigator.share) { try { return await navigator.share({text: txt}); } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(txt); alert(msg); }
+  catch { $("#copiar").hidden = false; $("#copiarTexto").value = txt; $("#copiarTexto").select(); $("#copiar").scrollIntoView({block: "center"}); }
+}
+
+/* ---------- dois celulares: as escolhas de uma pessoa viram um código (só posições, sem nome de alimento) ---------- */
+function listaTrocas(p) {
+  const t = {};
+  PLANOS[p].refeicoes.forEach(ref => ref.opcoes.forEach(o => o.itens.forEach(it => it.subs.forEach(s => {
+    const l = t[it.a] ||= []; if (!l.includes(s.a)) l.push(s.a); }))));
+  return Object.entries(t);
+}
+function gerarCodigo(p) {
+  const o = PLANOS[p].refeicoes.map((_, r) => escolhidas(r, p));
+  const l = listaTrocas(p).map(([a, subs]) => subs.map((s, i) => (st.p[p].likes[a] || []).includes(s) ? i : -1).filter(i => i >= 0));
+  return "PAINEL:" + btoa(JSON.stringify([encodeURIComponent(DADOS.id || ""), p, o, l])).replace(/=+$/, "") + ":FIM";
+}
+function aplicarCodigo(txt) {
+  const m = txt.replace(/\s+/g, "").match(/PAINEL:([A-Za-z0-9+\/]+):FIM/);
+  if (!m) return "Não achei as escolhas nesse texto. Copie a mensagem inteira e cole de novo.";
+  try {
+    const [id, p, o, l] = JSON.parse(atob(m[1]));
+    if (id !== encodeURIComponent(DADOS.id || "")) return "Essas escolhas são de outro painel.";
+    const refs = PLANOS[p].refeicoes, trocas = listaTrocas(p);
+    const cabe = (xs, n) => Array.isArray(xs) && xs.every(i => Number.isInteger(i) && i >= 0 && i < n);
+    if (o.length !== refs.length || l.length !== trocas.length || !o.every((xs, r) => xs.length && cabe(xs, refs[r].opcoes.length))
+      || !l.every((xs, i) => cabe(xs, trocas[i][1].length))) throw 0;
+    st.p[p] = {opt: Object.fromEntries(o.map((xs, r) => [r, xs])), likes: Object.fromEntries(trocas.map(([a, subs], i) => [a, l[i].map(j => subs[j])]))};
+    st.pessoa = p; salvar(); telaPessoas(); telaEscolher();
+    $("#codigo").value = ""; $("#receber").hidden = true;
+    return `✅ Pronto! As escolhas de ${rotulo(p)} entraram neste celular. Compras e preparo já estão atualizados.`;
+  } catch { return "Esse código veio incompleto. Peça para enviar de novo."; }
+}
+$("#doisCelulares").hidden = !CASAL;
+$("#enviarEscolhas").onclick = () => enviarTexto(`Minhas escolhas no painel (${rotulo(st.pessoa)}).\nCopie esta mensagem inteira e cole em "Receber escolhas":\n\n${gerarCodigo(st.pessoa)}`,
+  "Escolhas copiadas. Agora é só colar na conversa.");
+$("#abrirReceber").onclick = () => { $("#receber").hidden = !$("#receber").hidden; $("#recado").textContent = ""; };
+$("#aplicarCodigo").onclick = () => { $("#recado").textContent = aplicarCodigo($("#codigo").value); };
 
 /* ---------- aba Escolher ---------- */
 function telaEscolher() {
+  $("#enviarEscolhas").textContent = `Enviar escolhas de ${rotulo(st.pessoa)}`;
   $("#escolherOpcoes").innerHTML = P().refeicoes.map((ref, r) => {
     const ch = escolhidas(r);
     return `<div class="card"><div class="when">${esc(ref.hora)}</div><h3>${esc(ref.nome)}</h3>` +
-      (ref.opcoes.length < 2 ? `<p class="note">Refeição com uma opção só.</p>` : "") +
       ref.opcoes.map((o, i) => `<label class="opt ${ch.includes(i) ? "on" : ""}" data-r="${r}" data-i="${i}">
         <b>${esc(o.titulo)}</b><ul>${o.itens.map(it => `<li>${esc(it.a)}</li>`).join("")}</ul></label>`).join("") + `</div>`;
   }).join("");
@@ -275,15 +382,16 @@ $("#days").addEventListener("click", e => { const b = e.target.closest("button")
   st.dia = +b.dataset.d; salvar(); telaSemana(); });
 
 /* ---------- aba Compras (soma todas as pessoas) ---------- */
-function somar(dias) {
+function somar(dias, porPreparo) {
   const tot = {};
   PLANOS.forEach((_, p) => { const sem = semana(Math.max(...dias) + 1, p);
     dias.forEach(d => sem[d].forEach(({itens}) => itens.forEach(it => {
-      const t = info(it.a), nome = t.cru || it.a,
-        x = tot[nome] ||= {nome, cat: t.cat, g: 0, ml: 0, un: {}, livre: false, pronto: 0, prontoP: {}, prep: t.prep, de: it.a};
-      if (it.g == null) { x.livre = true; return; }
-      if (/ml\)/.test(it.q)) x.ml += it.g;
+      const t = info(it.a), nome = t.cru || t.nome || it.a,
+        x = tot[porPreparo ? nome + "|" + t.prep : nome] ||= {nome, cat: t.cat, g: 0, ml: 0, un: {}, livre: false, pronto: 0, prontoP: {}, prep: t.prep, de: it.a};
+      if (it.g == null) { if (it.u) x.un[it.u[1]] = (x.un[it.u[1]] || 0) + it.u[0]; else x.livre = true; return; }
+      if (/ml\)|mililitro/i.test(it.q)) x.ml += it.g;
       else { x.g += it.g / (t.fator || 1); x.pronto += it.g; x.prontoP[p] = (x.prontoP[p] || 0) + it.g; }
+      if (!it.u) x.semUn = true;
       if (it.u && !t.cru) x.un[it.u[1]] = (x.un[it.u[1]] || 0) + it.u[0];
     })));
   });
@@ -293,8 +401,8 @@ function textoQtd(x) {
   const p = [];
   if (x.g) p.push(x.g >= 1000 ? fmt(x.g / 1000) + " kg" : Math.round(x.g) + " g");
   if (x.ml) p.push(x.ml >= 1000 ? fmt(x.ml / 1000) + " L" : Math.round(x.ml) + " ml");
-  const u = Object.entries(x.un).map(([k, n]) => `${fmt(n)} ${k.toLowerCase()}${n > 1 ? "s" : ""}`);
-  if (u.length) p.push(u.join(", "));
+  const u = Object.entries(x.un).map(([k, n]) => `${fmt(n)} ${n > 1 ? (k === "Porção" ? "porções" : k.toLowerCase() + "s") : k.toLowerCase()}`);
+  if (u.length && !x.semUn) p.push(u.join(", ")); /* parte veio só em gramas: a contagem ficaria incompleta */
   return p.join(" · ") || (x.livre ? `à vontade (o suficiente para ${st.periodo === 14 ? "15 dias" : "a semana"})` : "");
 }
 const diasCompra = () => [...Array(st.periodo).keys()];
@@ -322,13 +430,13 @@ $("#compartilhar").onclick = async () => {
   const txt = (st.periodo === 14 ? "🛒 Lista da quinzena\n" : "🛒 Lista da semana\n") + CATS.map(c => {
     const xs = lista.filter(x => x.cat === c); return xs.length ? `\n${c}\n` + xs.map(x => `• ${x.nome}: ${textoQtd(x)}`).join("\n") : "";
   }).join("\n");
-  try { if (navigator.share) await navigator.share({text: txt}); else { await navigator.clipboard.writeText(txt); alert("Lista copiada."); } } catch {}
+  enviarTexto(txt, "Lista copiada. Agora é só colar na conversa.");
 };
 
 /* ---------- aba Preparo (soma todas as pessoas, em múltiplos de 50 g) ---------- */
 function telaPreparo() {
   const lotes = LOTES.map(l => {
-    const xs = somar(l.dias).filter(x => x.prep).sort((a, b) => a.cat.localeCompare(b.cat));
+    const xs = somar(l.dias, true).filter(x => x.prep).sort((a, b) => a.cat.localeCompare(b.cat));
     return `<div class="card"><div class="when">${l.nome}</div><h3>Preparo ${l.txt}</h3>` +
       (xs.length ? `<ol class="steps">${xs.map(x => { const cru = de50(x.g, true);
         const div = CASAL ? " · " + PLANOS.map((_, p) => `${esc(rotulo(p))}: ${x.prontoP[p] ? de50(x.prontoP[p]) + " g" : "nada"}`).join(" · ") : "";
@@ -357,7 +465,7 @@ const telas = {escolher: telaEscolher, semana: telaSemana, compras: telaCompras,
 const mostrarPessoas = t => { $("#pessoas").hidden = !CASAL || !["escolher", "semana"].includes(t); };
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); $("#t-" + b.dataset.t).classList.add("on"); mostrarPessoas(b.dataset.t); telas[b.dataset.t](); scrollTo(0, 0); });
+  b.classList.add("on"); $("#t-" + b.dataset.t).classList.add("on"); $("#copiar").hidden = true; mostrarPessoas(b.dataset.t); telas[b.dataset.t](); scrollTo(0, 0); });
 telaPessoas(); mostrarPessoas("escolher"); telaEscolher();
 </script>
 </body>
